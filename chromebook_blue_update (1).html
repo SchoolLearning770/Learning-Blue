@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Chromebook Updating — 31%</title>
+  <style>
+    :root{--blue1:#0a3aa0;--blue2:#012b6b;--white: #ffffff}
+    html,body{height:100%;margin:0}
+    body{
+      background:linear-gradient(180deg,var(--blue1) 0%,var(--blue2) 100%);
+      color:var(--white);font-family:"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing:antialiased;display:flex;align-items:center;justify-content:center;
+    }
+
+    .screen{width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:40px;box-sizing:border-box}
+    .panel{max-width:920px;text-align:center}
+    .sad{font-size:84px;line-height:1;margin:0 0 20px 0;font-weight:600}
+    h1{font-size:24px;margin:0 0 8px 0;font-weight:700}
+    p.lead{margin:4px 0 28px 0;opacity:.95}
+
+    .progress-wrap{width:60%;min-width:280px;max-width:720px;margin:0 auto}
+    .progress-bar{height:12px;border-radius:6px;background:rgba(255,255,255,0.12);overflow:hidden;position:relative}
+    .progress-fill{height:100%;width:0%;background:linear-gradient(90deg, rgba(255,255,255,0.95), rgba(255,255,255,0.85));box-shadow:inset 0 -1px 0 rgba(0,0,0,0.2);transition:width 0.6s ease-out}
+    .percent{margin-top:10px;font-family:monospace;font-size:16px;letter-spacing:0.5px}
+    .small{margin-top:26px;font-size:14px;opacity:.9}
+    .muted{opacity:.85}
+
+    /* restart overlay */
+    .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000000;opacity:0;pointer-events:none;transition:opacity 300ms ease}
+    .overlay.show{opacity:1;pointer-events:auto}
+    .restart-box{color:#fff;text-align:center}
+    .logo{width:72px;height:72px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;background:transparent;border:6px solid rgba(255,255,255,0.12)}
+    .spin{display:inline-block;margin-top:18px}
+    .spin .dot{width:8px;height:8px;border-radius:50%;background:#fff;opacity:0.9;display:inline-block;margin:0 4px;transform-origin:center}
+
+    /* fake blue screen after restart */
+    .bsod{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#052961;color:#fff;font-family:monospace;padding:30px;box-sizing:border-box;flex-direction:column;gap:18px;opacity:0;pointer-events:none}
+    .bsod.show{opacity:1;pointer-events:auto}
+    .bsod h2{font-size:20px;margin:0}
+    .bsod p{margin:0;opacity:0.95}
+
+    @media (max-width:520px){.sad{font-size:56px}h1{font-size:18px}.progress-wrap{width:86%}}
+  </style>
+</head>
+<body>
+  <div class="screen" role="main" aria-labelledby="title">
+    <div class="panel">
+      <div class="sad">:(</div>
+      <h1 id="title">Your Chromebook is updating</h1>
+      <p class="lead muted">We're updating system files. This might take a few minutes. Your Chromebook will restart when it's done.</p>
+
+      <div class="progress-wrap" aria-hidden="false">
+        <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="progress-fill" id="fill" style="width:0%"></div>
+        </div>
+        <div class="percent" id="percent">0% complete</div>
+      </div>
+
+      <p class="small muted">For information, visit the Help Center or contact support. Error code: <span style="font-family:monospace">UPDATE_31</span></p>
+    </div>
+  </div>
+
+  <!-- Restart overlay (black screen with logo) -->
+  <div class="overlay" id="restartOverlay" aria-hidden="true">
+    <div class="restart-box" role="status" aria-live="polite">
+      <div class="logo" id="logo">Ch</div>
+      <div class="spin" aria-hidden="true">
+        <span class="dot"></span>
+        <span class="dot"></span>
+        <span class="dot"></span>
+      </div>
+      <div style="margin-top:14px">Restarting…</div>
+    </div>
+  </div>
+
+  <!-- Fake Blue Screen of Death after restart -->
+  <div class="bsod" id="bsod" role="alertdialog" aria-hidden="true">
+    <h2>:(</h2>
+    <p>Your Chromebook ran into a problem and needs to restart. We're collecting some error info, and then we'll restart for you.</p>
+
+    <div style="width:70%;min-width:260px;max-width:720px;margin-top:14px">
+      <div class="progress-bar" style="height:12px;border-radius:6px;background:rgba(255,255,255,0.08);overflow:hidden">
+        <div class="progress-fill" id="fill2" style="width:0%"></div>
+      </div>
+      <div class="percent" id="percent2">0% complete</div>
+    </div>
+
+    <p style="margin-top:12px">If you'd like to know more, search for "Chromebook update issues" on another device.</p>
+  </div>
+
+  <script>
+    // Sequence: animate to 31% -> pause -> fake restart overlay -> show bsod and animate to 31% again (stuck)
+    (function(){
+      var firstTarget = 31;
+      var secondTarget = 31;
+      var fill = document.getElementById('fill');
+      var percent = document.getElementById('percent');
+      var fill2 = document.getElementById('fill2');
+      var percent2 = document.getElementById('percent2');
+      var overlay = document.getElementById('restartOverlay');
+      var bsod = document.getElementById('bsod');
+
+      function animateTo(target, fillEl, percentEl, opts){
+        opts = opts || {};
+        var current = 0;
+        var step = opts.step || 1;
+        var interval = opts.interval || 40;
+        return new Promise(function(resolve){
+          function tick(){
+            if(current < target){
+              current += step;
+              if(current > target) current = target;
+              fillEl.style.width = current + '%';
+              percentEl.textContent = current + '% complete';
+              setTimeout(tick, interval + Math.random()*40);
+            } else {
+              resolve();
+            }
+          }
+          setTimeout(tick, opts.startDelay || 120);
+        });
+      }
+
+      function showRestartOverlay(){
+        return new Promise(function(resolve){
+          overlay.classList.add('show');
+          overlay.setAttribute('aria-hidden','false');
+
+          // animate three dots in a loop using JS (subtle motion)
+          var dots = overlay.querySelectorAll('.dot');
+          var i = 0;
+          var interval = setInterval(function(){
+            dots.forEach(function(d, idx){ d.style.opacity = (idx === i%dots.length) ? '1' : '0.35'; });
+            i++;
+          }, 220);
+
+          // show for ~1400 - 2200 ms
+          setTimeout(function(){ clearInterval(interval); overlay.classList.remove('show'); overlay.setAttribute('aria-hidden','true'); resolve(); }, 1600 + Math.random()*700);
+        });
+      }
+
+      function showBSOD(){
+        bsod.classList.add('show');
+        bsod.setAttribute('aria-hidden','false');
+      }
+
+      function pulseAt(target, fillEl, percentEl){
+        fillEl.style.width = target + '%';
+        percentEl.textContent = target + '% complete';
+        try{
+          fillEl.animate([
+            { transform: 'scaleX(1)', opacity: 0.98 },
+            { transform: 'scaleX(1.01)', opacity: 1 },
+            { transform: 'scaleX(1)', opacity: 0.98 }
+          ],{duration:1600,iterations:Infinity});
+        }catch(e){/* fallback if animate not supported */}
+      }
+
+      // run full sequence
+      (async function(){
+        // first pass to 31%
+        await animateTo(firstTarget, fill, percent, {step:1, interval:40, startDelay:400});
+
+        // small pause to make it feel real
+        await new Promise(r=>setTimeout(r, 800 + Math.random()*900));
+
+        // show restart overlay
+        await showRestartOverlay();
+
+        // briefly hide main UI to simulate restart (we'll fade to black via overlay timing above)
+        // after restart, show BSOD and animate second progress to 31% and then pulse
+        showBSOD();
+        // tiny delay before starting bsod fill
+        await new Promise(r=>setTimeout(r, 260));
+        await animateTo(secondTarget, fill2, percent2, {step:1, interval:45, startDelay:80});
+
+        // now pulse at 31% to look stuck
+        pulseAt(secondTarget, fill2, percent2);
+
+      })();
+
+      // accessibility: update document title with percent
+      var obs = new MutationObserver(function(){
+        var t = percent.textContent || 'Updating';
+        document.title = t + ' — Chromebook updating';
+      });
+      obs.observe(percent,{childList:true,characterData:true,subtree:true});
+
+    })();
+  </script>
+</body>
+</html>
